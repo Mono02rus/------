@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/python -)",
+      "Bash(touch angar/__init__.py)",
+      "Bash(.venv/bin/python -m pytest tests/ -q)",
+      "Bash(.venv/bin/python tools/parse_gost30245.py)",
+      "Bash(xargs -I{} echo \"  таблиц/приложений упомянуто: {}\")"
+    ]
+  }
+}

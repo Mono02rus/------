@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Тексты норм — объём и лицензии. Список и происхождение — в sources/README.md
+sources/*
+!sources/README.md
+!sources/ЧТО_СКАЧАТЬ.md
+
+# Результаты прогонов пересобираются из input.yaml
+objects/*/out/
+
+# мусор от MCP-сессий
+.playwright-mcp/
