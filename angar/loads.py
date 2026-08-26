@@ -67,10 +67,75 @@ class Project:
     heated: bool
     sheltered: bool
     steel_grade: str
+    room_height_override: float | None = None
+    # Инженерные решения из секции `схема:`. Значения по умолчанию —
+    # прежние хардкоды тестов; новый объект задаёт их во входные.yaml явно.
+    truss_h: float = 0.700
+    n_panel: int = 12
+    tie_diameter: float = 0.030
+    tie_steel_grade: str | None = None
+    # Надбавка на узлы, фасонки, фланцы, метизы и огрунтовку. Движок
+    # считает голый погонаж профилей, оценка проектировщика узлы
+    # включает — без явного множителя сравнение идёт в разных единицах
+    # и сойтись не может в принципе. Нормы такой величины не дают, это
+    # решение инженера, поэтому по умолчанию 1,0 (надбавки нет).
+    fabrication_allowance: float = 1.0
+    # Вторичные элементы: схема прогон-фермы и фахверка. Решения инженера,
+    # не нормативные величины; умолчания — по образцу заказчика.
+    n_purlin: int = 11             # рядов прогонов по дуге
+    purlin_h: float = 0.300        # высота фермы прогона, м
+    purlin_lat_step: float = 0.500 # шаг решётки прогона, м
+    n_wall_rail: int = 4           # рядов стенового фахверка
+    brace_diameter: float = 0.020  # круглый тяж связей, м
+    bracing_blocks: int = 2        # вертикальных связевых блоков
+    # Зазор между стенками смежных раскосов в узле фермы, м. В прил. Л
+    # он подписан как 2g и решает, какая формула применима: (Л.1) при
+    # g/b <= 0,25, иначе (Л.2). Деталировочное решение инженера.
+    joint_gap: float = 0.030
+    # Основание. Без изысканий R0 условно — п. Б.1 СП 22 разрешает его
+    # только для ПРЕДВАРИТЕЛЬНОГО определения размеров. Решение инженера.
+    soil_kind: str = "суглинок"
+    soil_r0: float = 200.0         # кПа, условное сопротивление, табл. Б.1-Б.3
+    soil_gamma: float = 18.0       # кН/м3, удельный вес грунта выше подошвы
+    foundation_depth: float = 1.9  # глубина заложения, м
+    # Расчётная сейсмичность площадки, баллы. Назначается инженером по
+    # картам ОСР-2015 и СМР — карт в источниках нет, движок их не знает.
+    seismic_intensity: int = 5
+    # Группа конструкций колонны. Автоматически примечание 2 к прил. В
+    # (t <= 6 мм -> +1) даёт для стойки 3+1 = 4, то есть «вспомогательные
+    # и сооружения КС-1» — по букве так, но основная колонна постоянного
+    # здания КС-2 под это определение по смыслу не попадает (открытый
+    # вопрос). Решение инженера задаётся ключом `группа_колонны`;
+    # без него работает автоматика с пометкой в логе.
+    column_group: int | None = None
+    # Минимальное сечение стойки «ШxШxТ», решение инженера (например
+    # «160x160x5»). Перебор рассматривает только профили не легче его
+    # по габариту И толщине.
+    column_min: str | None = None
+
+    @property
+    def tie_grade(self) -> str:
+        """Марка стали затяжки; без явного решения — марка каркаса."""
+        return self.tie_steel_grade or self.steel_grade
 
     @property
     def geometry(self) -> norms.VaultGeometry:
         return norms.VaultGeometry(span=self.span, rise=self.rise)
+
+    @property
+    def room_height(self) -> float:
+        """Высота помещения для примечания 3 к табл. Д.1 СП 20, м.
+
+        [Вывод] У сводчатого покрытия высота меняется по пролёту, а СП 20
+        «высоту помещения» не определяет. По умолчанию принимается высота
+        в коньке — строгая из двух трактовок: она выводит здание из-под
+        скобочной колонки таблицы и делает предел прогиба жёстче.
+        Ключ `высота_помещения` во `входные.yaml` перекрывает её, и это
+        решение инженера, попадающее в отчёт.
+        """
+        if self.room_height_override is not None:
+            return self.room_height_override
+        return self.wall_h + self.rise
 
     @property
     def f_over_l(self) -> float:
@@ -102,6 +167,9 @@ def read_input(path: str | Path) -> Project:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     obj, site = data["объект"], data["площадка"]
     geom, roof = data["геометрия"], data["покрытие"]
+    # Инженерные решения схемы: высота фермы, разбивка решётки, затяжка.
+    scheme = data.get("схема", {})
+    soil = data.get("основание", {})
     return Project(
         code=obj["шифр"],
         title=obj["название"],
@@ -123,6 +191,28 @@ def read_input(path: str | Path) -> Project:
         heated=bool(roof["отапливаемое"]),
         sheltered=bool(roof["защищено_от_ветра"]),
         steel_grade=data["сталь"]["марка"],
+        room_height_override=(float(geom["высота_помещения"])
+                              if "высота_помещения" in geom else None),
+        truss_h=float(scheme.get("высота_фермы", 0.700)),
+        n_panel=int(scheme.get("панелей_решётки", 12)),
+        tie_diameter=float(scheme.get("диаметр_затяжки", 0.030)),
+        tie_steel_grade=scheme.get("марка_затяжки"),
+        column_group=(int(scheme["группа_колонны"])
+                      if "группа_колонны" in scheme else None),
+        column_min=scheme.get("минимальная_колонна"),
+        fabrication_allowance=float(scheme.get("надбавка_на_узлы", 1.0)),
+        n_purlin=int(scheme.get("рядов_прогонов", 11)),
+        purlin_h=float(scheme.get("высота_прогона", 0.300)),
+        purlin_lat_step=float(scheme.get("шаг_решётки_прогона", 0.500)),
+        n_wall_rail=int(scheme.get("рядов_фахверка", 4)),
+        brace_diameter=float(scheme.get("диаметр_связей", 0.020)),
+        bracing_blocks=int(scheme.get("связевых_блоков", 2)),
+        joint_gap=float(scheme.get("зазор_в_узле", 0.030)),
+        soil_kind=soil.get("грунт", "суглинок"),
+        soil_r0=float(soil.get("R0", 200.0)),
+        soil_gamma=float(soil.get("удельный_вес", 18.0)),
+        foundation_depth=float(soil.get("глубина_заложения", 1.9)),
+        seismic_intensity=int(site.get("сейсмичность", 5)),
     )
 
 
@@ -381,5 +471,6 @@ def combinations() -> list[Combination]:
                     (("G", g_up), ("W", psi1)), 1,
                     norms.GAMMA_F_DEAD_FAVOURABLE.source),
         Combination("РСН-6", "Прогибы, нормативные нагрузки",
-                    (("G", 1.0), ("С1", psi1)), 2, src),
+                    (("G", 1.0), ("С1", norms.SNOW_DEFLECTION_FACTOR.value)),
+                    2, norms.SNOW_DEFLECTION_FACTOR.source),
     ]

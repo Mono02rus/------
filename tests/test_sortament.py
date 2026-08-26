@@ -60,10 +60,15 @@ def test_report_sections_match_gost():
 
 
 def test_minimum_square_is_40():
-    """25x25 из прогона-фермы ред. 2 в ГОСТ 30245 отсутствует."""
+    """25×25 из прогона-фермы ред. 2 в ГОСТ 30245 отсутствует.
+
+    Отказ обязан назвать ГОСТ 32931-2015, где такой профиль есть:
+    иначе движок выдаёт границу СВОИХ ДАННЫХ за требование нормы, а это
+    разные вещи. Решётка ред. 2 из 25×25×2 ошибкой не является.
+    """
     squares = sorted({p.h for p in sortament() if p.is_square})
     assert min(squares) == 40.0
-    with pytest.raises(OutOfScope, match="Минимальный квадратный"):
+    with pytest.raises(OutOfScope, match="32931"):
         find_profile(25, 25, 2.0)
 
 

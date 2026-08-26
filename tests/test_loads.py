@@ -56,13 +56,17 @@ def test_derived_geometry(p):
 
 
 def test_dead_load_uses_its_own_gamma_f_per_row_of_table_7_1(p):
-    """Тент — строка «слои на стройплощадке» 1,3, каркас — металл 1,05."""
+    """Тент — строка «слои на стройплощадке» 1,3, каркас — металл 1,05.
+
+    Вес фермы обновлён по факту подбора (0,150 -> 0,037 кПа, решение
+    инженера); сумма изменилась вместе с ним.
+    """
     d = dead_load(p)
     by_name = {it.name: g.value for it, g in d.items}
     assert by_name["Тент ПВХ 900 г/м²"] == pytest.approx(1.3)
     assert by_name["Прогоны"] == pytest.approx(1.05)
-    assert d.q_norm_surface == pytest.approx(0.289)
-    assert d.q_design_surface == pytest.approx(0.009 * 1.3 + 0.280 * 1.05)
+    assert d.q_norm_surface == pytest.approx(0.176)
+    assert d.q_design_surface == pytest.approx(0.009 * 1.3 + 0.167 * 1.05)
 
 
 def test_dead_load_projection_differs_from_surface(p):

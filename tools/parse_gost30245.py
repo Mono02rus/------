@@ -116,7 +116,11 @@ def main() -> None:
             h = snap(2 * ix / wx)
             b = h if square_zone else snap(2 * iy / wy)
             bad = check(b, h, t, a, ix, wx, rx, mass, iy, wy, ry)
-            rec = (b, h, t, a, ix, wx, rx, mass,
+            # У квадратного профиля оси равноправны: Iy = Ix, Wy = Wx,
+            # iy = ix. В табл. 1 они не печатаются именно поэтому, и
+            # подстановка здесь — тождество симметрии, а не догадка.
+            iy_, wy_, ry_ = ((ix, wx, rx) if square_zone else (iy, wy, ry))
+            rec = (b, h, t, a, ix, wx, rx, iy_, wy_, ry_, mass,
                    "1" if square_zone else "2")
             (accepted if not bad else rejected).append((rec, bad))
             break
@@ -129,18 +133,20 @@ def main() -> None:
             continue
         seen.add(key)
         uniq.append(rec)
-    uniq.sort(key=lambda r: (r[8], r[1], r[0], r[2]))
+    uniq.sort(key=lambda r: (r[11], r[1], r[0], r[2]))
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("w", encoding="utf-8") as fh:
-        fh.write("b_mm,h_mm,t_mm,A_cm2,Ix_cm4,Wx_cm3,ix_cm,mass_kg_m,source\n")
-        for b, h, t, a, ix, wx, rx, mass, tbl in uniq:
-            fh.write(f"{b:.0f},{h:.0f},{t},{a},{ix},{wx},{rx},{mass},"
+        fh.write("b_mm,h_mm,t_mm,A_cm2,Ix_cm4,Wx_cm3,ix_cm,"
+                 "Iy_cm4,Wy_cm3,iy_cm,mass_kg_m,source\n")
+        for b, h, t, a, ix, wx, rx, iy_, wy_, ry_, mass, tbl in uniq:
+            fh.write(f"{b:.0f},{h:.0f},{t},{a},{ix},{wx},{rx},"
+                     f"{iy_},{wy_},{ry_},{mass},"
                      f"\"ГОСТ 30245-2012, табл. {tbl}\"\n")
 
     print(f"принято уникальных : {len(uniq)}  -> {OUT.relative_to(ROOT)}")
-    print(f"  квадратных : {sum(1 for r in uniq if r[8] == '1')}")
-    print(f"  прямоуг.   : {sum(1 for r in uniq if r[8] == '2')}")
+    print(f"  квадратных : {sum(1 for r in uniq if r[11] == '1')}")
+    print(f"  прямоуг.   : {sum(1 for r in uniq if r[11] == '2')}")
     print(f"отклонено строк    : {len(rejected)}")
     for rec, bad in rejected[:12]:
         print(f"  {rec[0]:.0f}x{rec[1]:.0f}x{rec[2]}: {'; '.join(bad)}")

@@ -4,10 +4,18 @@
 
 Конструктив принят по образцу деталировки «Примеры/angar_3D.dxf»
 (ангар 18 × 36 м): арка — сквозная ферма из квадратных труб, прогоны и
-фахверк — лёгкие фермы, узлы с фланцами и косынками. Сечения подобраны
-расчётом «raschet_fermy.py» под пролёт 12 м и снеговой район IV.
+фахверк — лёгкие фермы, узлы с фланцами и косынками.
 
-Создаёт:
+ВХОД ТОТ ЖЕ, ЧТО У РАСЧЁТА. Габариты и схема берутся из
+`objects/<объект>/входные.yaml`, сечения — из подбора по СП 16
+(`run.iterate`). Своих значений у чертежа нет: `P` собирается только
+через `P.from_project`, и у расчётных полей нет умолчаний. Пока они
+были, сечение можно было поменять здесь, не пересчитав раму, — то есть
+выпустить чертёж без основания.
+
+Запуск: `python -m angar.drawings objects/<объект>`.
+
+Создаёт в `objects/<объект>/out/`:
   * <prefix>_KM_2D.dxf  — рама, фасад, план, узлы М1:10
   * <prefix>_3D.dxf     — модель MESH-оболочками с реальными сечениями
 
@@ -24,6 +32,7 @@ from __future__ import annotations
 import argparse
 import math
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
@@ -35,39 +44,70 @@ from ezdxf.render import MeshVertexMerger
 # Параметры
 # --------------------------------------------------------------------------
 
+def sec(profile: tuple) -> str:
+    """Обозначение сечения для подписи на чертеже: «50×50×3,5».
+
+    Форматтер один на записку и чертёж — `norms.format_size`, — чтобы
+    обозначения в двух документах не разъезжались.
+    """
+    from .norms import format_size
+    return format_size(*profile)
+
+
 @dataclass
 class P:
-    """Геометрия и сортамент. Линейные размеры — миллиметры."""
+    """Геометрия и сортамент чертежа. Линейные размеры — миллиметры.
 
-    # Габариты
-    span: float = 12000.0
-    length: float = 20000.0
-    wall_h: float = 5000.0
-    rise: float = 3000.0
-    bay: float = 5000.0
+    ПОЛЯ РАЗДЕЛЕНЫ НА ДВА СОРТА, и это главное в этом классе.
 
-    # Ферма арки
-    truss_h: float = 700.0        # высота между осями поясов
-    n_panel: int = 12             # панелей решётки по дуге
-    chord: tuple = (80, 80, 4)    # пояс фермы арки
-    lattice: tuple = (50, 50, 3)  # решётка фермы арки
+    Первый блок — то, что посчитано: габариты из `входные.yaml`, схема
+    фермы оттуда же, сечения из подбора по СП 16. У этих полей НЕТ
+    значений по умолчанию, и это намеренно. Пока они были умолчаниями,
+    чертёж можно было выпустить со старыми сечениями, не пересчитав
+    ничего, — ровно та ошибка, от которой предостерегает `AGENTS.md`.
+    Теперь `P()` без аргументов просто не создаётся, а собирается он
+    через `P.from_project`.
 
-    # Стойка
-    col: tuple = (140, 140, 5)
+    Второй блок — то, что расчётом ещё НЕ подтверждено: прогоны,
+    фахверк, связи, узловые детали, фундамент. Их движок не подбирает
+    (см. открытые вопросы), значения приняты конструктивно по образцу
+    заказчика. Умолчания у них остаются, но записка обязана называть их
+    непроверенными, и в спецификацию они идут как решение инженера.
+    """
 
-    # Прогон-ферма
+    # --- из расчёта: габариты объекта --------------------------------------
+    span: float
+    length: float
+    wall_h: float
+    rise: float
+    bay: float
+
+    # --- из расчёта: схема фермы (секция `схема:` во входных) --------------
+    truss_h: float                # высота между осями поясов
+    n_panel: int                  # панелей решётки по дуге
+    tie_d: float                  # диаметр затяжки
+
+    # --- из расчёта: подобранные сечения ------------------------------------
+    chord: tuple                  # пояс фермы арки
+    lattice: tuple                # решётка фермы арки
+    col: tuple                    # стойка
+
+    # --- из расчёта: прогоны и фахверк --------------------------------------
+    # Пока это был блок «принято конструктивно», чертёж рисовал прогоны
+    # □60x40x3 с решёткой □25x25x2, тогда как подбор давал □50x50x3 и
+    # □40x40x3, а □25x25x2 вообще вне ГОСТ 30245. Тот же дубль, что был у
+    # сечений рамы, и убирается он так же.
     purlin_h: float = 300.0
     purlin_chord: tuple = (60, 40, 3)
-    purlin_lat: tuple = (25, 25, 2)
+    purlin_lat: tuple = (40, 40, 3)
     n_purlin: int = 11            # рядов по дуге
     purlin_lat_step: float = 500.0
-
-    # Фахверк стеновой (сплошной профиль — ферма здесь избыточна)
     rail: tuple = (100, 50, 3)
     n_wall_rail: int = 4
 
-    # Затяжка и связи
-    tie_d: float = 30.0
+    # --- принято конструктивно, расчётом НЕ подтверждено --------------------
+
+    # Связи
     brace_d: float = 20.0
     n_hanger: int = 3
 
@@ -76,7 +116,7 @@ class P:
     gusset_t: float = 10.0        # косынка
     base_plate: tuple = (400, 400, 20)
 
-    # Фундамент
+    # Фундамент — ширина приходит из расчёта основания, см. from_project
     fnd_w: float = 1200.0
     fnd_t: float = 400.0
     fnd_depth: float = 1900.0
@@ -95,6 +135,38 @@ class P:
     arc_len: float = field(init=False)
     n_bays: int = field(init=False)
     n_arch: int = field(init=False)
+
+    @classmethod
+    def from_project(cls, project, sections, **overrides) -> "P":
+        """Собрать параметры чертежа из входных данных и подбора.
+
+        Единственный законный способ получить `P`: габариты и схема
+        приходят из `входные.yaml`, сечения — из результата подбора по
+        СП 16. Дублирования больше нет, а значит нельзя поменять сечение
+        на чертеже, не пересчитав раму, — и наоборот, пересчёт сам
+        доезжает до чертежа.
+
+        Проект хранит метры, чертёж — миллиметры; переход здесь один и
+        на виду. `overrides` — только для непроверенного расчётом блока
+        (прогоны, фахверк, оформление).
+        """
+        def dims(profile) -> tuple:
+            """Габариты позиции сортамента: (h, b, t), мм."""
+            return (profile.h, profile.b, profile.t)
+
+        return cls(
+            span=project.span * 1000.0,
+            length=project.length * 1000.0,
+            wall_h=project.wall_h * 1000.0,
+            rise=project.rise * 1000.0,
+            bay=project.bay * 1000.0,
+            truss_h=sections.truss_h * 1000.0,
+            n_panel=sections.n_panel,
+            tie_d=sections.tie_diameter * 1000.0,
+            chord=dims(sections.chord),
+            lattice=dims(sections.lattice),
+            col=dims(sections.column),
+            **overrides)
 
     def __post_init__(self):
         s, f = self.span, self.rise
@@ -667,17 +739,17 @@ def draw_frame(msp, p: P, ox: float, oy: float):
 
     # --- выноски
     leader(msp, P2(120.0, p.r_up), (ox - half - 2200, oy + top + 200), p,
-           f"Пояса фермы □{cw}×{chh}×{ct}", to_right=False)
+           f"Пояса фермы □{sec(p.chord)}", to_right=False)
     leader(msp, P2(112.0, p.R), (ox - half - 2200, oy + top - 1400), p,
-           f"Решётка □{lw}×{lh}×{lt}", to_right=False)
+           f"Решётка □{sec(p.lattice)}", to_right=False)
     leader(msp, (ox + half + colw / 2, oy + p.wall_h * 0.45),
            (ox + half + 1900, oy + p.wall_h * 0.62), p,
-           f"Стойка □{colw}×{colh}×{colt}")
+           f"Стойка □{sec(p.col)}")
     leader(msp, (ox - p.span * 0.15, oy + p.wall_h),
            (ox - p.span * 0.15, oy + p.wall_h - 1700), p,
            f"Затяжка Ø{p.tie_d:.0f}, {p.n_hanger} подвески", to_right=False)
     leader(msp, P2(72.0, r0 + p.purlin_h), (ox + half * 0.62, oy + top + 1500),
-           p, f"Прогон-ферма h={p.purlin_h:.0f}, пояса □{pcw}×{pch}×{pct}")
+           p, f"Прогон-ферма h={p.purlin_h:.0f}, пояса □{sec(p.purlin_chord)}")
 
     # --- обозначения узлов
     for pos, tag in ((P2(a1, p.R), "1"), (P2(90.0, p.R), "2"),
@@ -742,7 +814,7 @@ def node_support(msp, p: P, ox: float, oy: float):
     leader(msp, (ox - colw / 2 - 20, oy - 130), (ox - 560, oy - 520), p,
            "Рёбра t=8", to_right=False, th=th)
     leader(msp, (ox + 300, gy + 600), (ox + 660, gy + 900), p,
-           f"Пояса □{cw}×{chh}×{ct}, шов k=6", th=th)
+           f"Пояса □{sec(p.chord)}, шов k=6", th=th)
     text(msp, "УЗЕЛ 1.  ОПИРАНИЕ ФЕРМЫ НА СТОЙКУ   М 1:10",
          (ox, oy - 1200), th * 2)
 
@@ -773,7 +845,7 @@ def node_ridge(msp, p: P, ox: float, oy: float):
     leader(msp, (ox, oy + p.truss_h / 2 + 60), (ox + 500, oy + 700), p,
            f"Фланцы t={p.flange_t:.0f}, 8×М20 кл.8.8", th=th)
     leader(msp, (ox - 40, oy), (ox - 600, oy - 520), p,
-           f"Стойка решётки □{lw}×{lh}×{lt}", to_right=False, th=th)
+           f"Стойка решётки □{sec(p.lattice)}", to_right=False, th=th)
     text(msp, "УЗЕЛ 2.  КОНЬКОВЫЙ МОНТАЖНЫЙ СТЫК   М 1:10",
          (ox, oy - p.truss_h / 2 - 900), th * 2)
 
@@ -794,9 +866,9 @@ def node_lattice(msp, p: P, ox: float, oy: float):
     leader(msp, (ox + 200, oy - chh / 2), (ox + 750, oy + 420), p,
            f"Шов угловой k=5 по контуру", th=th)
     leader(msp, (ox - 400, oy - 400), (ox - 900, oy + 250), p,
-           f"Раскос □{lw}×{lh}×{lt}", to_right=False, th=th)
+           f"Раскос □{sec(p.lattice)}", to_right=False, th=th)
     leader(msp, (ox - 800, oy + chh / 2), (ox - 900, oy + 900), p,
-           f"Пояс □{cw}×{chh}×{ct};  b_р/b_п = {lw/cw:.2f}",
+           f"Пояс □{sec(p.chord)};  b_р/b_п = {lw/cw:.2f}",
            to_right=False, th=th)
     text(msp, "УЗЕЛ 3.  ПРИМЫКАНИЕ РЕШЁТКИ (БЕЗ ФАСОНКИ)   М 1:10",
          (ox, oy - 1250), th * 2)
@@ -880,7 +952,7 @@ def draw_elevation(msp, p: P, ox: float, oy: float):
            f"Связи Ø{p.brace_d:.0f} с натяжной муфтой")
     leader(msp, (ox + p.bay * 1.6, oy + p.wall_h * 0.4),
            (ox + p.bay * 1.6, oy + p.wall_h + 900), p,
-           f"Фахверк □{rw}×{rh}×{rt}, {p.n_wall_rail} ряда")
+           f"Фахверк □{sec(p.rail)}, {p.n_wall_rail} ряда")
     text(msp, "ФАСАД ПРОДОЛЬНЫЙ   М 1:100",
          (ox + L / 2, oy - 5600), p.txt_h_big)
 
@@ -975,42 +1047,80 @@ def build_3d_file(p: P, path: str, lod: str) -> None:
     doc.saveas(path)
 
 
+def draw_object(object_dir, *, lod: str = "full", prefix: str = "angar_ferm",
+                **overrides) -> tuple[Path, Path, "P"]:
+    """Начертить объект из его же входных данных: DXF в `out/`.
+
+    Прогон подбора здесь повторяется целиком (`run.iterate`), а не
+    читается из `out/result.yaml`: чертёж обязан соответствовать
+    ДЕЙСТВУЮЩЕМУ входу, а не тому, что кто-то посчитал вчера и оставил
+    в каталоге.
+    """
+    from . import loads, norms, run
+
+    object_dir = Path(object_dir)
+    project = loads.read_input(object_dir / "входные.yaml")
+    sections, _results, _picked = run.iterate(project)
+    # Ширина подошвы — из расчёта основания, а не из умолчания: тот же
+    # запрет на дубль, что и для сечений.
+    if "purlin_chord" not in overrides:
+        from . import secondary
+        sec = secondary.pick_secondary(
+            project, {c.name: c for c in loads.snow_cases(project)}["С1"],
+            loads.wind_load(project), loads.dead_load(project),
+            gamma_n_val=norms.gamma_n(project.kc_class).value)
+        pu = sec.purlin
+        overrides["purlin_chord"] = (pu.chord.h, pu.chord.b, pu.chord.t)
+        overrides["purlin_lat"] = (pu.lattice.h, pu.lattice.b, pu.lattice.t)
+        overrides["purlin_h"] = project.purlin_h * 1000.0
+        overrides["purlin_lat_step"] = project.purlin_lat_step * 1000.0
+        overrides["n_purlin"] = project.n_purlin
+        r = sec.rail.profile
+        overrides["rail"] = (r.h, r.b, r.t)
+        overrides["n_wall_rail"] = project.n_wall_rail
+    if "fnd_w" not in overrides:
+        from . import foundation, pipeline
+        serv = pipeline.run_serviceability(project, sections)
+        footing, _all = foundation.pick_footing(
+            project, serv, r0=project.soil_r0, soil=project.soil_kind,
+            depth=project.foundation_depth, gamma_soil=project.soil_gamma)
+        overrides["fnd_w"] = footing.width * 1000.0
+        overrides["fnd_depth"] = project.foundation_depth * 1000.0
+    p = P.from_project(project, sections, **overrides)
+
+    out = object_dir / "out"
+    out.mkdir(parents=True, exist_ok=True)
+    f2d, f3d = out / f"{prefix}_KM_2D.dxf", out / f"{prefix}_3D.dxf"
+    build_2d(p, str(f2d))
+    build_3d_file(p, str(f3d), lod)
+    return f2d, f3d, p
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Генератор DXF ферменного арочного ангара")
-    ap.add_argument("--span", type=float, default=12000)
-    ap.add_argument("--length", type=float, default=20000)
-    ap.add_argument("--wall-h", type=float, default=5000)
-    ap.add_argument("--rise", type=float, default=3000)
-    ap.add_argument("--bay", type=float, default=5000)
-    ap.add_argument("--truss-h", type=float, default=700,
-                    help="высота фермы арки, мм")
-    ap.add_argument("--panels", type=int, default=12,
-                    help="панелей решётки по дуге")
-    ap.add_argument("--purlins", type=int, default=11)
+        description="Генератор DXF ферменного арочного ангара по объекту")
+    ap.add_argument("object_dir",
+                    help="каталог объекта, например objects/2026-chelny-12x20")
+    ap.add_argument("--purlins", type=int, default=11,
+                    help="рядов прогонов по дуге (расчётом не подтверждено)")
     ap.add_argument("--lod", choices=["full", "frame"], default="full",
                     help="full — с решёткой прогонов, frame — без неё")
     ap.add_argument("--font", default="ISOCPEUR.TTF")
     ap.add_argument("--prefix", default="angar_ferm")
     a = ap.parse_args()
 
-    p = P(span=a.span, length=a.length, wall_h=a.wall_h, rise=a.rise,
-          bay=a.bay, truss_h=a.truss_h, n_panel=a.panels,
-          n_purlin=a.purlins, font=a.font)
-
-    f2d, f3d = f"{a.prefix}_KM_2D.dxf", f"{a.prefix}_3D.dxf"
-    build_2d(p, f2d)
-    build_3d_file(p, f3d, a.lod)
+    f2d, f3d, p = draw_object(a.object_dir, lod=a.lod, prefix=a.prefix,
+                              n_purlin=a.purlins, font=a.font)
 
     print(f"Ферменная арка: пролёт {p.span:.0f}, длина {p.length:.0f}")
     print(f"  R оси {p.R:.0f}, пояса R {p.r_lo:.0f} / {p.r_up:.0f}, "
           f"дуга {p.arc_len:.0f} мм")
     print(f"  ферма h={p.truss_h:.0f} ({p.span/p.truss_h:.0f}·h = L), "
           f"{p.n_panel} панелей по {p.arc_len/p.n_panel:.0f} мм")
-    print(f"  пояса □{p.chord[0]}×{p.chord[1]}×{p.chord[2]}, "
-          f"решётка □{p.lattice[0]}×{p.lattice[1]}×{p.lattice[2]}")
+    print(f"  пояса □{sec(p.chord)}, "
+          f"решётка □{sec(p.lattice)}")
     print(f"  прогоны-фермы h={p.purlin_h:.0f}, "
-          f"пояса □{p.purlin_chord[0]}×{p.purlin_chord[1]}×{p.purlin_chord[2]}, "
+          f"пояса □{sec(p.purlin_chord)}, "
           f"{p.n_purlin} рядов")
     print(f"  арок {p.n_arch} с шагом {p.bay:.0f}, конёк +{(p.wall_h+p.rise)/1000:.3f}")
     print(f"Записано: {f2d}, {f3d}")

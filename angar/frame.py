@@ -326,9 +326,11 @@ class Result:
     tie_force: float       # усилие в затяжке, кН (растяжение > 0)
     arch_n_min: float      # наибольшее сжатие в арке (отрицательное), кН
     arch_m_max: float      # наибольший по модулю момент в арке, кН*м
+    arch_q_max: float      # наибольшая по модулю поперечная сила в арке, кН
     column_m_base: float   # момент в базе стойки, кН*м
     deflection: float      # наибольший вертикальный прогиб, м
     tie_slack: bool = False   # затяжка выключена как провисшая
+    limit_state: int = 1      # группа предельных состояний сочетания
 
 
 def solve(frame: Frame, name: str) -> Result:
@@ -346,6 +348,7 @@ def solve(frame: Frame, name: str) -> Result:
     arch = [ss.get_element_results(element_id=e) for e in frame.arch_elements]
     n_min = min(float(e["Nmin"]) for e in arch)
     m_max = max(max(abs(e["Mmax"]), abs(e["Mmin"])) for e in arch)
+    q_max = max(max(abs(e["Qmax"]), abs(e["Qmin"])) for e in arch)
 
     cols = [ss.get_element_results(element_id=e)
             for e in frame.left_column + frame.right_column]
@@ -365,6 +368,7 @@ def solve(frame: Frame, name: str) -> Result:
                   tie_force=tie_n,
                   arch_n_min=n_min,
                   arch_m_max=m_max,
+                  arch_q_max=q_max,
                   column_m_base=m_col,
                   deflection=uy)
 
@@ -405,7 +409,9 @@ def run_case(project: loads.Project, sections: Sections, *,
         return f
 
     result = solve(assemble(True), name)
-    if result.tie_force >= 0:
-        return result
-    slack = solve(assemble(False), name)
-    return replace(slack, tie_slack=True)
+    if result.tie_force < 0:
+        result = replace(solve(assemble(False), name), tie_slack=True)
+    # Группа предельных состояний едет в результат: по ней огибающая
+    # усилий для проверок I группы отсекает сочетания на нормативных
+    # нагрузках, которые считались ради прогибов.
+    return replace(result, limit_state=limit_state)

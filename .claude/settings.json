@@ -5,7 +5,14 @@
       "Bash(touch angar/__init__.py)",
       "Bash(.venv/bin/python -m pytest tests/ -q)",
       "Bash(.venv/bin/python tools/parse_gost30245.py)",
-      "Bash(xargs -I{} echo \"  таблиц/приложений упомянуто: {}\")"
+      "Bash(xargs -I{} echo \"  таблиц/приложений упомянуто: {}\")",
+      "Bash(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest tests/ -q -p no:cacheprovider)",
+      "Bash(.venv/bin/python -c ' *)",
+      "Bash(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest tests/test_joints.py -q -p no:cacheprovider)",
+      "Bash(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest tests/test_foundation.py -q -p no:cacheprovider)",
+      "Bash(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m angar.run objects/2026-chelny-12x20)",
+      "Bash(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m angar.drawings objects/2026-chelny-12x20)",
+      "Bash(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c ' *)"
     ]
   }
 }
