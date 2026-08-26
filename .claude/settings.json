@@ -16,7 +16,9 @@
       "Bash(git push *)",
       "Bash(.venv/bin/python --version)",
       "Bash(.venv/bin/python -m pip list)",
-      "Bash(~/.local/bin/uv pip *)"
+      "Bash(~/.local/bin/uv pip *)",
+      "Bash(gh repo *)",
+      "Bash(git fetch *)"
     ]
   }
 }
