@@ -222,7 +222,14 @@ SECTION_TYPES = {
 PHI_SOURCE = "СП 16.13330.2017 (Изм. 1-6), п. 7.1.3, формулы (8), (9), табл. 7"
 
 
-def slenderness_bar(lam: float, ry: float, e: float = 2.06e5) -> float:
+# Физические характеристики стали. СП 16, прил. Б, табл. Б.1, с. 206.
+STEEL_E = NormValue(
+    2.06e5, "СП 16.13330.2017 (Изм. 1-6), прил. Б, табл. Б.1, с. 206")   # Н/мм2
+STEEL_DENSITY = NormValue(
+    7850.0, "СП 16.13330.2017 (Изм. 1-6), прил. Б, табл. Б.1, с. 206")   # кг/м3
+
+
+def slenderness_bar(lam: float, ry: float, e: float = STEEL_E.value) -> float:
     """Условная гибкость lb = lambda*sqrt(Ry/E). Ry и E в Н/мм2."""
     return lam * math.sqrt(ry / e)
 
